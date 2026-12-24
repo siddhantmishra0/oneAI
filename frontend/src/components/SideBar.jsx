@@ -16,12 +16,16 @@ function SideBar() {
   const {conversations,selectedConversation} = useSelector(state=>state.conversation)
   const {userData} = useSelector(state=>state.user)
   useEffect(() => {
+    if (!userData?._id) {
+      dispatch(setConversations([]));
+      return;
+    }
     const getConv = async () => {
       const data = await getConversations();
       dispatch(setConversations(data));
     }
     getConv();
-  }, [userData?._id])
+  }, [userData?._id, dispatch])
   const handleCreateConversation = async()=>{
     const data  = await createConversation();
     dispatch(addConversation(data));
@@ -46,6 +50,7 @@ function SideBar() {
             const isActive=selectedConversation?._id==conv?._id
             return(
               <div
+              key={conv?._id}
               onClick={()=>dispatch(setSelectedConversation(conv))}
               className={`flex items-center gap-2.5 cursor-pointer mb-0.5 px-3 py-2.5 rounded-[10px] border transition-colors duration-150 ${isActive? "bg-indigo-500/10 border-indigo-500/[0.18]" : "bg-transparent border-transparent"}`}>
                 <div className={`flex items-center justify-center shrink-0 w-[28px] h-28px] rounded-lg transition-colors duration-150 
@@ -124,6 +129,7 @@ function SideBar() {
             const isActive=selectedConversation?._id==conv?._id
             return(
               <div
+              key={conv?._id}
               onClick={()=>dispatch(setSelectedConversation(conv))}
               className={`flex items-center gap-2.5 cursor-pointer mb-0.5 px-3 py-2.5 rounded-[10px] border transition-colors duration-150 ${isActive? "bg-indigo-500/10 border-indigo-500/[0.18]" : "bg-transparent border-transparent"}`}>
                 <div className={`flex items-center justify-center shrink-0 w-[28px] h-28px] rounded-lg transition-colors duration-150 

@@ -1,0 +1,8 @@
+import dotenv from "dotenv";
+
+dotenv.config({
+    path: new URL("../.env", import.meta.url),
+    quiet: true
+});
+
+export default process.env;

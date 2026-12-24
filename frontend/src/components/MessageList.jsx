@@ -33,8 +33,8 @@ function MessageList() {
                 </div>
                 <div className='flex flex-wrap justify-center gap-2 mt-1'>
                     {
-                        ["Write a Netflix clone","Explain Redis","Build a dashboard"].map((s)=>(
-                            <button className='text-[12px] text-slate-400 bg-white/4 border border-white/7 px-3 py-1.5 rounded-lg hover:bg-white/8 hover:text-slate-200 transition-colors  duration-150 cursor-pointer'>
+                        ["Write a Netflix clone","Explain Redis","Build a dashboard"].map((s, idx)=>(
+                            <button key={idx} className='text-[12px] text-slate-400 bg-white/4 border border-white/7 px-3 py-1.5 rounded-lg hover:bg-white/8 hover:text-slate-200 transition-colors  duration-150 cursor-pointer'>
                                 {s}
                             </button>
                         ))
@@ -43,8 +43,8 @@ function MessageList() {
             </div>
         ):(
             <div className='space-y-5'>
-                {messages.map((msg)=>(
-                    <div>
+                {messages.map((msg, idx)=>(
+                    <div key={msg?._id || idx}>
                         <MessageBubble role={msg?.role} content={msg?.content} images={msg.images || []}/>
                     </div>
                 ))}
