@@ -15,8 +15,9 @@ function SideBar() {
   const dispatch = useDispatch();
   const {conversations,selectedConversation} = useSelector(state=>state.conversation)
   const {userData} = useSelector(state=>state.user)
+  const userId = userData?._id || userData?.userID;
   useEffect(() => {
-    if (!userData?._id) {
+    if (!userId) {
       dispatch(setConversations([]));
       return;
     }
@@ -25,7 +26,7 @@ function SideBar() {
       dispatch(setConversations(data));
     }
     getConv();
-  }, [userData?._id, dispatch])
+  }, [userId, dispatch])
   const handleCreateConversation = async()=>{
     const data  = await createConversation();
     dispatch(addConversation(data));
