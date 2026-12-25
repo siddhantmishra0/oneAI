@@ -53,3 +53,13 @@ export const vectorStore = async (docs, namespace) => {
     maxConcurrency: 5,
   });
 };
+
+export const getVectorStore = async (namespace) => {
+  const pc = getClient();
+  const pineconeIndex = await ensureIndex(pc);
+
+  return await PineconeStore.fromExistingIndex(embeddings, {
+    pineconeIndex,
+    namespace,
+  });
+};

@@ -1,91 +1,63 @@
 import { getModel } from "../config/llmModels.js"
 
-export const router = async(state) =>{
+const ALLOWED_AGENTS = new Set(["chat", "coding", "search", "pdf", "ppt", "image", "pdfRag", "imageAnalyzer"])
 
-    if(state.agent && state.agent!=="auto"){
-        return{
-            ...state,
-            agent:state.agent
+export const router = async (state) => {
+    state.emit?.("step", { stage: "routing", label: "Selecting the best agent..." })
+
+    if (state.file) {
+        if (state.file.mimetype === "application/pdf") {
+            state.emit?.("agent", { agent: "pdfRag" })
+            return { ...state, agent: "pdfRag" }
+        }
+        if (state.file.mimetype.startsWith("image/")) {
+            state.emit?.("agent", { agent: "imageAnalyzer" })
+            return { ...state, agent: "imageAnalyzer" }
         }
     }
 
-    if(state.file){
-        if(state.file.mimetype==="application/pdf"){
-        return {
-            ...state,
-            agent:"pdfRag"
+    if (state.agent && state.agent !== "auto") {
+        // Explicit "pdf" with an active uploaded PDF routes to follow-up RAG Q&A
+        if (state.agent === "pdf" && state.pdfContext?.namespace) {
+            state.emit?.("agent", { agent: "pdfRag" })
+            return { ...state, agent: "pdfRag" }
         }
-    }
-
-    if(state.file.mimetype.startsWith("image/")) {
-        return {
-            ...state,
-            agent: "imageAnalyzer"
-        }
-    } 
+        const selected = ALLOWED_AGENTS.has(state.agent) ? state.agent : "chat"
+        state.emit?.("agent", { agent: selected })
+        return { ...state, agent: selected }
     }
 
     const llm = await getModel("router")
+    const hasPdf = Boolean(state.pdfContext?.namespace)
     const prompt = `You are an agent router.
-    Available agents:
+Available agents:
+- chat
+- coding
+- image
+- pdf
+- ppt
+- search
+${hasPdf ? "- pdfRag (use this when the user asks a follow-up question about the already-uploaded PDF: " + state.pdfContext.fileName + ")" : ""}
 
-    -chat
-    -coding
-    -image
-    -pdf
-    -ppt
-    -search
+Rules:
+- chat: general conversation, explanations, learning, questions.
+- search: current events, latest information, news, recent developments, internet lookup.
+- coding: generate code, debug code, build projects, architecture, API design.
+- pdf: generate a new downloadable PDF document.
+${hasPdf ? "- pdfRag: answer questions referencing the uploaded PDF." : ""}
+- ppt: generate a downloadable PowerPoint presentation.
+- image: generate or create an image.
 
-    Rules:
+RETURN ONLY ONE WORD from the allowed list.
 
-    chat:
-    General conversation,
-    explainations,
-    learning,
-    questions.
+User Query:
+${state.prompt}`
 
-    search:
-    current events,
-    latest information,
-    news,
-    recent developments,
-    internet lookup.
-
-    coding: 
-    Generate code,
-    debug code,
-    build projects,
-    architecture,
-    API design.
-
-    pdf:
-    Questions about generate PDFs
-    or document context.
-
-    ppt:
-    Questions about generate PPTs
-    or ppt context.
-
-    image:
-    generate image,
-    create image.
-
-    RETURN ONLY one word:
-    chat
-    coding
-    search
-    pdf
-    ppt
-    image
-
-    User Query:
-    ${state.prompt}
-    `
     const response = await llm.invoke(prompt)
-    console.log(response);
-    
-    return {
-        ...state,
-        agent:response.content.trim().toLowerCase()
-    }
+    const raw = String(response.content || "").trim().toLowerCase()
+    const mapped = raw === "pdfrag" ? "pdfRag" : raw
+    const chosen = ALLOWED_AGENTS.has(mapped) && (mapped !== "pdfRag" || hasPdf) ? mapped : "chat"
+
+    state.emit?.("agent", { agent: chosen })
+    return { ...state, agent: chosen }
 }

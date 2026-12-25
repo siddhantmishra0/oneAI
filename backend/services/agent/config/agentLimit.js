@@ -23,7 +23,7 @@ export const checkAgentLimit = async (userId,agent) => {
         const seconds = (ttl%60)
         const time = minutes>0?`${minutes}m:${seconds}s` : `${seconds}s`
         const error = new Error(`Rate limit exceeded for ${agent}`)
-        error.staus = 429
+        error.status = 429
         error.data = {
             success:false,
             agent,

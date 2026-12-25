@@ -1,61 +1,81 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages"
 import { getModel } from "../config/llmModels.js"
 import fs from "fs/promises"
-import { deductCredits } from "../utils/deductCredits.js"
+import { existsSync } from "fs"
+import { refundCredits, reserveCredits } from "../utils/deductCredits.js"
 import { checkAgentLimit } from "../config/agentLimit.js"
 
-export const imageAnalyzer = async(state) =>{
+const getChunkText = (chunk) => {
+    if (typeof chunk?.content === "string") return chunk.content
+    if (Array.isArray(chunk?.content)) {
+        return chunk.content.map((part) => (typeof part === "string" ? part : part?.text || "")).join("")
+    }
+    return ""
+}
+
+export const imageAnalyzer = async (state) => {
+    let reserved = false
+    let credits = state.credits
     try {
-        await checkAgentLimit(state.userId,"image")
+        await checkAgentLimit(state.userId, "image")
+        const creditRes = await reserveCredits(state.userId, "imageAnalyzer")
+        reserved = true
+        credits = creditRes?.credits
+
+        state.emit?.("step", { stage: "analyzing", label: "Analyzing uploaded image..." })
         const llm = await getModel("imageAnalyzer")
         const imageBuffer = await fs.readFile(state.file.path)
         const base64Image = imageBuffer.toString("base64")
         const messages = [
-            new SystemMessage(
-                `You are oneAI image Agent.
+            new SystemMessage(`You are oneAI Image Agent.
 Rules:
-
 - Analyze only the uploaded image.
 - Answer the user's question accurately.
 - If text exists in the image, extract it.
 - If charts or tables exist, explain them.
 - If something is unclear, say so.
-- Use markdown when helpful.
-- Do not hallucinate.
-`
-            ),
-            new HumanMessage(
-                {
-                    content: [
-                        {
-                            type: "text",
-                            text: state.prompt || "analyze the image"
-                        },
-                        {
-                            type: "image_url",
-                            image_url:{
-                                url:`data:${state.file.mimetype};base64,${base64Image}`
-                            }
-                        }
-                    ]
-                }
-            )
+- Use Markdown when helpful. Do not hallucinate.`),
+            new HumanMessage({
+                content: [
+                    { type: "text", text: state.prompt || "Analyze the image" },
+                    {
+                        type: "image_url",
+                        image_url: { url: `data:${state.file.mimetype};base64,${base64Image}` }
+                    }
+                ]
+            })
         ]
 
-        const response = await llm.invoke(messages)
-        await deductCredits(state.userId,"image")
+        let fullText = ""
+        if (state.emit) {
+            const stream = await llm.stream(messages)
+            for await (const chunk of stream) {
+                const delta = getChunkText(chunk)
+                if (delta) {
+                    fullText += delta
+                    state.emit("token", { text: delta })
+                }
+            }
+        } else {
+            const response = await llm.invoke(messages)
+            fullText = getChunkText(response)
+        }
+
         return {
             ...state,
-            aiResponse:response.content,
+            aiResponse: fullText,
+            credits
         }
     } catch (error) {
-        console.log(error);
+        if (reserved) await refundCredits(state.userId, "imageAnalyzer")
+        console.log(error)
         return {
             ...state,
-            aiResponse:error?.data?.message || "Failed to analyze image"
+            aiResponse: error?.data?.message || error?.message || "Failed to analyze image"
         }
-    }
-    finally {
-        await fs.unlink(state.file.path)
+    } finally {
+        if (state.file?.path && existsSync(state.file.path)) {
+            await fs.unlink(state.file.path).catch(() => {})
+        }
     }
 }

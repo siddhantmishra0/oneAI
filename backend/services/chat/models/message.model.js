@@ -16,18 +16,28 @@ const artifactSchema = new mongoose.Schema({
     _id:false
 })
 
+const citationSchema = new mongoose.Schema({
+    page: Number,
+    snippet: String
+},{
+    _id:false
+})
+
 const messageSchema = new mongoose.Schema({
     conversationId:{
         type: mongoose.Schema.Types.ObjectId,
-        ref: "Conversation"
+        ref: "Conversation",
+        index: true
     },
     role:{
         type: String,
         enum:["user","assistant"]
     },
     content:String,
+    agent:String,
     images:[String],
-    artifacts:[artifactSchema]
+    artifacts:[artifactSchema],
+    citations:[citationSchema]
 },{
     timestamps:true
 })

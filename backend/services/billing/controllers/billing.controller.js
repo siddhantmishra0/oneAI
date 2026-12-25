@@ -42,25 +42,49 @@ export const createOrder = async(req,res) =>{
 export const verifyPayment = async (req,res) =>{
     try {
         const {razorpay_order_id,razorpay_payment_id,razorpay_signature} = req.body
+        const userId = req.headers["x-user-id"]
+
+        if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+            return res.status(400).json({message:"Missing payment verification fields"})
+        }
 
         const generatedSignature =  crypto
                                     .createHmac("sha256",process.env.RAZORPAY_KEY_SECRET)
                                     .update(`${razorpay_order_id}|${razorpay_payment_id}`)
                                     .digest("hex")
 
-        if (generatedSignature !==razorpay_signature){
+        const expectedBuf = Buffer.from(generatedSignature, "hex")
+        const actualBuf = Buffer.from(razorpay_signature, "hex")
+        if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)){
             return res.status(400).json({message:"Payment verification failed"})
         }
 
-        const payment = await Payment.findOne({orderId:razorpay_order_id})
+        // Atomic transition prevents replay/double-crediting if verifyPayment is called twice
+        const payment = await Payment.findOneAndUpdate(
+            {
+                orderId: razorpay_order_id,
+                userId: String(userId),
+                status: { $ne: "paid" }
+            },
+            {
+                $set: {
+                    status: "paid",
+                    paymentId: razorpay_payment_id
+                }
+            },
+            { new: true }
+        )
 
         if(!payment){
-            return res.status(404).json({message:"Payment not found"})
+            const existing = await Payment.findOne({ orderId: razorpay_order_id })
+            if (!existing) {
+                return res.status(404).json({message:"Payment not found"})
+            }
+            if (existing.userId !== String(userId)) {
+                return res.status(403).json({message:"Forbidden"})
+            }
+            return res.status(200).json({message:"Payment already verified", alreadyVerified:true})
         }
-
-        payment.status = "paid"
-        payment.paymentId = razorpay_payment_id
-        await payment.save()
 
         await axios.post(`${process.env.AUTH_SERVICE}/update-plan`,{userId:payment.userId,plan:payment.plan,credits:payment.credits})
 

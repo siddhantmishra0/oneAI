@@ -1,70 +1,99 @@
 import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages"
 import { getModel } from "../config/llmModels.js"
 import { getMemory } from "../config/memory.js"
-import { deductCredits } from "../utils/deductCredits.js"
+import { refundCredits, reserveCredits } from "../utils/deductCredits.js"
 import { checkAgentLimit } from "../config/agentLimit.js"
 
-export const chatAgent = async(state) =>{
+const getChunkText = (chunk) => {
+    if (typeof chunk?.content === "string") return chunk.content
+    if (Array.isArray(chunk?.content)) {
+        return chunk.content.map((part) => (typeof part === "string" ? part : part?.text || "")).join("")
+    }
+    return ""
+}
+
+export const chatAgent = async (state) => {
+    const isFromSearch = Boolean(state.searchResults)
+    let reserved = false
+    let credits = state.credits
     try {
-        await checkAgentLimit(state.userId,"chat")
+        if (!isFromSearch) {
+            await checkAgentLimit(state.userId, "chat")
+            const creditRes = await reserveCredits(state.userId, "chat")
+            reserved = true
+            credits = creditRes?.credits
+        }
+
+        state.emit?.("step", {
+            stage: "generating",
+            label: isFromSearch ? "Synthesizing web results..." : "Thinking..."
+        })
 
         const llm = await getModel("chat")
-    
-        const history = await getMemory(state.conversationId)
-    
-        const searchContext = state.searchResults?`
-        Web Search Results: ${JSON.stringify(state.searchResults)}
-        Answer the user only the above search results.
-        `: ""
-        
+        const history = await getMemory(state.conversationId, state.userId)
+
+        const searchContext = state.searchResults
+            ? `\nWeb Search Results: ${JSON.stringify(state.searchResults)}\nAnswer the user using the above search results and cite URLs as Markdown links when helpful.\n`
+            : ""
+
         const systemPrompt = `You are oneAI, an Intelligent AI assistant.
-        ${searchContext}
-        If searchContext exists:
-        -Use search results to answer.
-        -Do not mention internal tools.
-    
-        Rules:
-        -For simple questions, greetings, and short queries, respond naturally in plain text.
-        -For technical, educational, coding, or detailed topics, use clean Markdown.
-    
-        Formatting:
-        -Use # for titles and ## for sections.
-        -Leave a blank line after headings.
-        -Use bullet points for lists.
-        -Use numbered lists for steps.
-        -Use fenced code blocks with language tags for code.
-        -Keep paragraphs short and readable.
-        -Never write headings and content on the same line.
-        -Never generate  large walls of text.
-        `
-        const messages = [
-            new SystemMessage(systemPrompt)
-        ]
-    
-        history.forEach(msg => {
-            if(msg.role=="user"){
+${searchContext}
+Rules:
+- For simple questions, greetings, and short queries, respond naturally in plain text.
+- For technical, educational, coding, or detailed topics, use clean Markdown.
+- Do not mention internal tools.
+
+Formatting:
+- Use # for titles and ## for sections.
+- Leave a blank line after headings.
+- Use bullet points for lists and numbered lists for steps.
+- Use fenced code blocks with language tags for code.
+- Keep paragraphs short and readable.`
+
+        const messages = [new SystemMessage(systemPrompt)]
+
+        // Avoid duplicating the current prompt if a cache miss loaded it from Mongo
+        const filteredHistory = [...history]
+        const last = filteredHistory[filteredHistory.length - 1]
+        if (last && last.role === "user" && last.content === state.prompt) {
+            filteredHistory.pop()
+        }
+
+        for (const msg of filteredHistory) {
+            if (msg.role === "user") {
                 messages.push(new HumanMessage(msg.content))
-            }else{
+            } else {
                 messages.push(new AIMessage(msg.content))
             }
-        });
-    
+        }
         messages.push(new HumanMessage(state.prompt))
-        console.log(messages);
-        
-        const response = await llm.invoke(messages)
-        console.log(response)
-        await deductCredits(state.userId,"chat")
-    
+
+        let fullText = ""
+        if (state.emit) {
+            const stream = await llm.stream(messages)
+            for await (const chunk of stream) {
+                const delta = getChunkText(chunk)
+                if (delta) {
+                    fullText += delta
+                    state.emit("token", { text: delta })
+                }
+            }
+        } else {
+            const response = await llm.invoke(messages)
+            fullText = getChunkText(response)
+        }
+
         return {
             ...state,
-            aiResponse:response.content
+            aiResponse: fullText,
+            credits
         }
     } catch (error) {
+        if (reserved) await refundCredits(state.userId, "chat")
         console.log(error)
         return {
             ...state,
-            aiResponse:error?.data?.message || "Failed to generate response"
+            aiResponse: error?.data?.message || error?.message || "Failed to generate response"
         }
     }
 }

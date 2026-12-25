@@ -1,28 +1,34 @@
-import { checkAgentLimit } from "../config/agentLimit.js";
+import { checkAgentLimit } from "../config/agentLimit.js"
 import { searchTool } from "../config/tavily.js"
-import { deductCredits } from "../utils/deductCredits.js";
+import { refundCredits, reserveCredits } from "../utils/deductCredits.js"
 
-export const searchAgent = async(state) =>{
+export const searchAgent = async (state) => {
+    let reserved = false
+    let credits = state.credits
     try {
-        await checkAgentLimit(state.userId,"search")
-        const results = await searchTool.invoke({
-            query:state.prompt
-        })
-        await deductCredits(state.userId,"search")
-        console.log(results);
+        await checkAgentLimit(state.userId, "search")
+        const creditRes = await reserveCredits(state.userId, "search")
+        reserved = true
+        credits = creditRes?.credits
+
+        state.emit?.("step", { stage: "searching", label: "Searching the web..." })
+        const results = await searchTool.invoke({ query: state.prompt })
         return {
             ...state,
-            searchResults:results,
-            images:results.images
+            searchResults: results,
+            searchError: false,
+            images: results?.images || [],
+            credits
         }
-        
     } catch (error) {
-        console.log(error);
+        if (reserved) await refundCredits(state.userId, "search")
+        console.log(error)
         return {
             ...state,
-            aiResponse:error?.data?.message || "Failed to search",
-            searchResults:[],
-            images:[]
+            aiResponse: error?.data?.message || error?.message || "Failed to search",
+            searchResults: null,
+            searchError: true,
+            images: []
         }
     }
 }

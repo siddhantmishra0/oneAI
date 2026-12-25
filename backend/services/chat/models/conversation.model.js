@@ -1,13 +1,23 @@
 import mongoose from "mongoose";
 
+const pdfContextSchema = new mongoose.Schema({
+    namespace: String,
+    fileName: String,
+    uploadedAt: Date
+}, {
+    _id: false
+})
+
 const conversationSchema = new mongoose.Schema({
     title:{
         type:String,
         default: "New Chat"
     },
     userId:{
-        type: String
-    }
+        type: String,
+        index: true
+    },
+    pdfContext: pdfContextSchema
 },{
     timestamps:true
 })

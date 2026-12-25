@@ -1,31 +1,147 @@
 import axios from "axios"
-import { graph } from "../graph/graph.js";
-import { addMessage } from "../config/memory.js";
-import redis from "../../../shared/redis/redis.js";
+import { graph } from "../graph/graph.js"
+import { addMessage } from "../config/memory.js"
 
-export const agent = async(req,res,next) => {
+const fetchConversationContext = async (conversationId, userId) => {
     try {
-        const {prompt,conversationId,agent} = req.body;
+        const { data } = await axios.get(
+            `${process.env.CHAT_SERVICE}/get-conversation/${conversationId}`,
+            { headers: { "x-user-id": String(userId) } }
+        )
+        return data?.pdfContext || null
+    } catch {
+        return null
+    }
+}
+
+export const agent = async (req, res, next) => {
+    try {
+        const { prompt, conversationId, agent: requestedAgent } = req.body
         const file = req.file
-        console.log("file",file)
         const userId = req.headers["x-user-id"]
-        await axios.post(`${process.env.CHAT_SERVICE}/save-message`,{
-            conversationId,role:"user",content:prompt
-        })
+        const pdfContext = await fetchConversationContext(conversationId, userId)
+
+        await axios.post(
+            `${process.env.CHAT_SERVICE}/save-message`,
+            { conversationId, role: "user", content: prompt },
+            { headers: { "x-user-id": String(userId) } }
+        )
+
         const result = await graph.invoke({
-            prompt,conversationId,agent,userId,file
+            prompt,
+            conversationId,
+            agent: requestedAgent,
+            userId,
+            file,
+            pdfContext
         })
-         await addMessage(conversationId,"user",prompt)
-        await addMessage(conversationId,"assistant",result.aiResponse)
-        await axios.post(`${process.env.CHAT_SERVICE}/save-message`,{
-            conversationId,role:"assistant",content:result?.aiResponse,images:result?.images,artifacts:result?.artifacts
-        })
+
+        await addMessage(conversationId, "user", prompt)
+        await addMessage(conversationId, "assistant", result.aiResponse)
+
+        await axios.post(
+            `${process.env.CHAT_SERVICE}/save-message`,
+            {
+                conversationId,
+                role: "assistant",
+                content: result?.aiResponse,
+                agent: result?.agent,
+                images: result?.images,
+                artifacts: result?.artifacts,
+                citations: result?.citations
+            },
+            { headers: { "x-user-id": String(userId) } }
+        )
+
         return res.status(200).json({
-            answer:result?.aiResponse,
-            images:result?.images,
-            artifacts:result?.artifacts
+            answer: result?.aiResponse,
+            agent: result?.agent,
+            images: result?.images,
+            artifacts: result?.artifacts,
+            citations: result?.citations,
+            pdfContext: result?.pdfContext,
+            credits: result?.credits
         })
     } catch (error) {
         next(error)
+    }
+}
+
+export const agentStream = async (req, res) => {
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8")
+    res.setHeader("Cache-Control", "no-cache, no-transform")
+    res.setHeader("Connection", "keep-alive")
+    res.setHeader("X-Accel-Buffering", "no")
+    res.flushHeaders?.()
+
+    let closed = false
+    req.on("close", () => {
+        closed = true
+    })
+
+    const emit = (event, payload) => {
+        if (closed || res.writableEnded) return
+        res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)
+    }
+
+    try {
+        const { prompt, conversationId, agent: requestedAgent } = req.body
+        const file = req.file
+        const userId = req.headers["x-user-id"]
+
+        if (!userId || !conversationId || !prompt) {
+            emit("error", { message: "Missing required fields (prompt, conversationId)" })
+            return res.end()
+        }
+
+        const pdfContext = await fetchConversationContext(conversationId, userId)
+
+        await axios.post(
+            `${process.env.CHAT_SERVICE}/save-message`,
+            { conversationId, role: "user", content: prompt },
+            { headers: { "x-user-id": String(userId) } }
+        )
+
+        const result = await graph.invoke({
+            prompt,
+            conversationId,
+            agent: requestedAgent,
+            userId,
+            file,
+            pdfContext,
+            emit
+        })
+
+        await addMessage(conversationId, "user", prompt)
+        await addMessage(conversationId, "assistant", result.aiResponse)
+
+        await axios.post(
+            `${process.env.CHAT_SERVICE}/save-message`,
+            {
+                conversationId,
+                role: "assistant",
+                content: result?.aiResponse,
+                agent: result?.agent,
+                images: result?.images,
+                artifacts: result?.artifacts,
+                citations: result?.citations
+            },
+            { headers: { "x-user-id": String(userId) } }
+        )
+
+        emit("done", {
+            answer: result?.aiResponse || "",
+            agent: result?.agent,
+            images: result?.images || [],
+            artifacts: result?.artifacts || [],
+            citations: result?.citations || [],
+            pdfContext: result?.pdfContext || null,
+            credits: result?.credits
+        })
+        res.end()
+    } catch (error) {
+        console.log("agentStream error:", error)
+        emit("error", { message: error?.data?.message || error?.message || "Stream failed" })
+        res.end()
     }
 }

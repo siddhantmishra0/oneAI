@@ -1,6 +1,6 @@
 # oneAI
 
-> A full-stack, multi-agent AI platform built on a microservices architecture. oneAI routes every user request through a LangGraph-powered state machine to the most appropriate specialized AI agent — handling chat, web search, code generation, image generation & analysis, PDF generation, PDF Q&A, and PowerPoint creation — all behind a single API gateway.
+> A full-stack, multi-agent AI platform built on a microservices architecture. oneAI routes every user request through a LangGraph-powered state machine to the most appropriate specialized AI agent â€” handling chat, web search, code generation, image generation & analysis, PDF generation, PDF Q&A, and PowerPoint creation â€” all behind a single API gateway.
 
 ---
 
@@ -17,7 +17,7 @@
   - [7. Image Generation Agent (Pollinations AI)](#7-image-generation-agent-pollinations-ai)
   - [8. Image Analysis Agent (Gemini Vision)](#8-image-analysis-agent-gemini-vision)
   - [9. PDF Generation Agent (PDFKit)](#9-pdf-generation-agent-pdfkit)
-  - [10. PDF Q&A Agent (RAG with Qdrant)](#10-pdf-qa-agent-rag-with-qdrant)
+  - [10. PDF Q&A Agent (RAG with Pinecone)](#10-pdf-qa-agent-rag-with-pinecone)
   - [11. PowerPoint Generation Agent (pptxgenjs)](#11-powerpoint-generation-agent-pptxgenjs)
   - [12. Conversation & Message Persistence](#12-conversation--message-persistence)
   - [13. Credit & Rate Limiting System](#13-credit--rate-limiting-system)
@@ -66,7 +66,7 @@ oneAI is built as a distributed microservices application. All client traffic fl
               +--------------------+------------------------------+
               |              Shared Infrastructure               |
               | Redis (sessions, cache, rate-limits) | MongoDB   |
-              | AWS S3 (files) | Qdrant (vector DB)             |
+              | AWS S3 (files) | Pinecone (vector DB)           |
               +--------------------------------------------------+
 ```
 
@@ -78,7 +78,7 @@ oneAI is built as a distributed microservices application. All client traffic fl
 
 Users authenticate via **Google Sign-In** using Firebase Auth on the frontend. The flow works as follows:
 
-1. The user clicks "Continue with Google" — a Firebase `signInWithPopup` call obtains a short-lived Firebase ID token.
+1. The user clicks "Continue with Google" â€” a Firebase `signInWithPopup` call obtains a short-lived Firebase ID token.
 2. The token is POSTed to `/api/auth/login` on the gateway, which proxies it to the Auth Service.
 3. The Auth Service calls `getAuth(app).verifyIdToken(token)` to cryptographically verify the token with Google.
 4. If the user's `firebaseUID` does not exist in MongoDB, a new user document is created with the profile data (name, email, avatar) and a starting balance of **100 free credits**.
@@ -97,13 +97,13 @@ All protected routes (chat, agent, billing) are guarded by the `protect` middlew
 - If the key is missing or expired, a `401 Session expired` is returned.
 - The parsed user object is attached to `req.user`, and the `x-user-id` header is forwarded to downstream microservices.
 
-This design means **no JWT verification happens on every request** — session validation is a single Redis read, making it extremely fast and allowing instant session revocation on logout.
+This design means **no JWT verification happens on every request** â€” session validation is a single Redis read, making it extremely fast and allowing instant session revocation on logout.
 
 ---
 
 ### 3. Multi-Agent Routing (LangGraph)
 
-The core of the Agent Service is a **LangGraph `StateGraph`** — a directed acyclic graph where each node is a specialized AI agent.
+The core of the Agent Service is a **LangGraph `StateGraph`** â€” a directed acyclic graph where each node is a specialized AI agent.
 
 #### How the Router Works
 
@@ -139,7 +139,7 @@ The general-purpose conversational agent powered by **Groq** (OpenAI GPT model v
 
 **Key behaviors:**
 - **Conversation memory:** Fetches the last 20 messages for the conversation from Redis (`getMemory`), building a full message history for the LLM.
-- **Web search context injection:** When invoked after the search agent, search results are injected into the system prompt — the LLM answers exclusively from those results without mentioning internal tools.
+- **Web search context injection:** When invoked after the search agent, search results are injected into the system prompt â€” the LLM answers exclusively from those results without mentioning internal tools.
 - **Adaptive formatting:** The system prompt instructs the model to respond in plain text for simple questions/greetings and switch to structured Markdown (headings, bullet points, fenced code blocks) for technical topics.
 - **Credit cost:** 1 credit per invocation.
 
@@ -166,7 +166,7 @@ The agent uses a **two-LLM pipeline**:
 1. **Intent Classifier:** A fast LLM call classifies the request into one of: `CODE_GENERATION`, `CODE_REVIEW`, `CODE_EXPLANATION`, `DEBUGGING`, `OPTIMIZATION`, `CONVERTION`, `DOCUMENTATION`.
 
 2. **Task-specific handling:**
-   - **`CODE_GENERATION`:** The LLM returns a strict JSON schema `{ "files": [{ "name": "...", "content": "..." }] }`. The output is parsed and stored as an **Artifact** — enabling the live code editor and preview panel on the frontend. Default stack is HTML/CSS/JS with Unsplash images; uses React/Next.js/Vue only if explicitly requested.
+   - **`CODE_GENERATION`:** The LLM returns a strict JSON schema `{ "files": [{ "name": "...", "content": "..." }] }`. The output is parsed and stored as an **Artifact** â€” enabling the live code editor and preview panel on the frontend. Default stack is HTML/CSS/JS with Unsplash images; uses React/Next.js/Vue only if explicitly requested.
    - **All other intents:** The LLM returns structured Markdown with sections like `# Overview`, `## Explanation`, `## Problems`, `## Improvements`, `## Best Practices`, `## Optimized Code`.
 
 - **Credit cost:** 10 credits per invocation.
@@ -202,21 +202,21 @@ Analyzes uploaded images using **Google Gemini's multimodal vision model**.
 Generates structured PDF documents from a text topic on demand.
 
 **Pipeline:**
-1. A Groq LLM is prompted to return a **strict JSON structure** with a title, subtitle, and 4–8 sections each containing 3–6 concise bullet points. JSON extraction uses `indexOf("{")` / `lastIndexOf("}")` to robustly strip any extraneous model output.
+1. A Groq LLM is prompted to return a **strict JSON structure** with a title, subtitle, and 4â€“8 sections each containing 3â€“6 concise bullet points. JSON extraction uses `indexOf("{")` / `lastIndexOf("}")` to robustly strip any extraneous model output.
 2. The JSON data is passed to `generatePdf()` which uses **PDFKit** to render a formatted, styled PDF document in memory.
 3. The PDF buffer is uploaded to **AWS S3** and a presigned URL (24-hour expiry) is returned.
 - **Credit cost:** 10 credits per generation.
 
 ---
 
-### 10. PDF Q&A Agent (RAG with Qdrant)
+### 10. PDF Q&A Agent (RAG with Pinecone)
 
 Enables users to **upload a PDF and ask questions about its content** using Retrieval-Augmented Generation (RAG).
 
 **Pipeline:**
 1. **Text Extraction:** The uploaded PDF is parsed with `pdf-parse` to extract its raw text.
 2. **Chunking:** The text is split into overlapping chunks using `RecursiveCharacterTextSplitter` (`chunkSize: 1000`, `chunkOverlap: 200`), preserving semantic context across chunk boundaries.
-3. **Embedding & Indexing:** Each chunk is embedded using **Google Gemini Embeddings** (`gemini-embedding-001`) and stored in a new **Qdrant** vector collection named `pdf-{timestamp}`.
+3. **Embedding & Indexing:** Each PDF page is split into chunks with page metadata, embedded using **Google Gemini Embeddings** (`gemini-embedding-001`, 3072 dims), and stored in a **Pinecone** serverless index (`oneai-pdf`) under a per-conversation namespace so follow-up questions work without re-uploading. Answers include clickable page-level source citations.
 4. **Semantic Retrieval:** The user's question is used to perform a `similaritySearch` against the collection, retrieving the 5 most relevant chunks.
 5. **Answer Generation:** The retrieved context is injected into a prompt for a Groq LLM, which answers strictly from the PDF content. If the answer is not found, it says so rather than hallucinating.
 6. The temporary PDF file is deleted in the `finally` block.
@@ -229,7 +229,7 @@ Enables users to **upload a PDF and ask questions about its content** using Retr
 Generates downloadable `.pptx` presentations from a topic description.
 
 **Pipeline:**
-1. A Groq LLM is prompted to return a strict JSON: `{ title, subtitle, slides: [{ title, points: [...] }] }` with exactly **6 content slides**, each containing 4–6 bullet points.
+1. A Groq LLM is prompted to return a strict JSON: `{ title, subtitle, slides: [{ title, points: [...] }] }` with exactly **6 content slides**, each containing 4â€“6 bullet points.
 2. The JSON is passed to `generatePpt()` which uses **pptxgenjs** to build a complete PowerPoint file in memory.
 3. The PPTX buffer is written via `ppt.write({ outputType: "nodebuffer" })`, uploaded to **AWS S3**, and a 24-hour presigned download URL is returned.
 - **Credit cost:** 10 credits per generation.
@@ -241,13 +241,13 @@ Generates downloadable `.pptx` presentations from a topic description.
 The Chat Service manages all conversation and message data in **MongoDB**.
 
 **Conversation management:**
-- `createConversation` — creates a new conversation document tied to the user's ID.
-- `getConversations` — returns all conversations for the user, sorted by `updatedAt` descending (most recent first), displayed in the sidebar.
-- `updateConversation` — auto-sets the conversation title to the first user message when a chat begins.
+- `createConversation` â€” creates a new conversation document tied to the user's ID.
+- `getConversations` â€” returns all conversations for the user, sorted by `updatedAt` descending (most recent first), displayed in the sidebar.
+- `updateConversation` â€” auto-sets the conversation title to the first user message when a chat begins.
 
 **Message persistence:**
-- `saveMessage` — stores every user and assistant message with its `role`, `content`, `images`, and `artifacts` fields.
-- `getMessages` — retrieves the full message history for a conversation to re-render it when selected from the sidebar.
+- `saveMessage` â€” stores every user and assistant message with its `role`, `content`, `images`, and `artifacts` fields.
+- `getMessages` â€” retrieves the full message history for a conversation to re-render it when selected from the sidebar.
 
 **Conversation memory cache:**
 - `getMemory(conversationId)` first checks Redis for a cached message array (`messages-{conversationId}`).
@@ -306,7 +306,7 @@ Users can purchase credit top-ups directly in the app via **Razorpay**.
 
 **Payment Flow:**
 1. User opens the Billing Drawer (coin icon in the sidebar) and clicks "Upgrade".
-2. The frontend calls `createOrder(plan)` — the Billing Service creates a Razorpay order and a pending `Payment` document in MongoDB.
+2. The frontend calls `createOrder(plan)` â€” the Billing Service creates a Razorpay order and a pending `Payment` document in MongoDB.
 3. The Razorpay SDK opens a native checkout modal in the browser.
 4. On successful payment, Razorpay calls the handler with `razorpay_order_id`, `razorpay_payment_id`, and `razorpay_signature`.
 5. The frontend calls `verifyPayment(response)`, which:
@@ -323,8 +323,8 @@ The **Billing Drawer** also shows the user's current plan, a live credit progres
 
 All AI-generated binary assets (images, PDFs, PPTX files) are stored in **AWS S3**.
 
-- `uploadToS3(filename, buffer, contentType)` — uses the AWS SDK `PutObjectCommand` to upload the buffer with the appropriate MIME type.
-- `getFromS3(filename, expiresInMinutes)` — uses `@aws-sdk/s3-request-presigner` to generate a time-limited presigned URL. Default expiry is 24 hours.
+- `uploadToS3(filename, buffer, contentType)` â€” uses the AWS SDK `PutObjectCommand` to upload the buffer with the appropriate MIME type.
+- `getFromS3(filename, expiresInMinutes)` â€” uses `@aws-sdk/s3-request-presigner` to generate a time-limited presigned URL. Default expiry is 24 hours.
 - Files are named with a `type-{timestamp}.ext` pattern (e.g., `image-1748000000000.png`) to avoid collisions.
 
 ---
@@ -335,7 +335,7 @@ When the Coding Agent generates a project, the files are returned as an `artifac
 
 **Features:**
 - **File tabs:** Each generated file (`index.html`, `style.css`, `script.js`) is shown as a clickable tab. The active file's code is rendered in Monaco with full syntax highlighting.
-- **Live Preview:** If `index.html` is present, a **"Preview" tab** becomes available. Clicking it renders the full project inside a sandboxed `<iframe>` using a `srcDoc` that inlines the HTML, CSS, and JavaScript — giving an instant live preview without a server.
+- **Live Preview:** If `index.html` is present, a **"Preview" tab** becomes available. Clicking it renders the full project inside a sandboxed `<iframe>` using a `srcDoc` that inlines the HTML, CSS, and JavaScript â€” giving an instant live preview without a server.
 - **Language detection:** File extension is used to set the correct Monaco language mode (`.jsx`/`.js` ? JavaScript, `.ts`/`.tsx` ? TypeScript, `.py` ? Python, etc.).
 - **Copy button:** Copies the current file's content to the clipboard with a ? confirmation state.
 - **Collapse:** The panel can be collapsed to a thin vertical strip (showing the project title vertically) to give more space to the chat.
@@ -351,10 +351,10 @@ AI responses are rendered using **react-markdown** with **remark-gfm** for GitHu
 - **Headings** (h1, h2, h3) with appropriate font sizes and spacing.
 - **Bullet and numbered lists** with proper indentation.
 - **Tables** with a scrollable wrapper and subtle borders.
-- **Links** — rendered with an external link icon and open in a new tab.
-- **Inline code** — highlighted with an indigo pill background.
-- **Fenced code blocks** — rendered with `react-syntax-highlighter` using the **One Dark** theme, with line numbers and a language label. Each block has an individual **Copy** button with a 2-second "Copied ?" confirmation state.
-- **Images** — rendered as thumbnails that open in a **full-screen lightbox** with a backdrop blur overlay on click.
+- **Links** â€” rendered with an external link icon and open in a new tab.
+- **Inline code** â€” highlighted with an indigo pill background.
+- **Fenced code blocks** â€” rendered with `react-syntax-highlighter` using the **One Dark** theme, with line numbers and a language label. Each block has an individual **Copy** button with a 2-second "Copied ?" confirmation state.
+- **Images** â€” rendered as thumbnails that open in a **full-screen lightbox** with a backdrop blur overlay on click.
 
 User messages are displayed as right-aligned gradient bubbles (indigo ? violet). Assistant messages are left-aligned with no background, letting the Markdown render cleanly.
 
@@ -410,7 +410,7 @@ Built with **React 19 + Vite**, using **Tailwind CSS v4** for styling and **Redu
 | LLM Providers       | Groq (OpenAI GPT-class), Google Gemini, DeepSeek (OpenRouter) |
 | Web Search          | Tavily API                                                    |
 | Image Generation    | Pollinations AI                                               |
-| Vector Database     | Qdrant Cloud                                                  |
+| Vector Database     | Pinecone Serverless                                           |
 | Embeddings          | Google Gemini Embeddings (`gemini-embedding-001`)             |
 | Database            | MongoDB Atlas (Mongoose)                                      |
 | Cache / Sessions    | Redis                                                         |
@@ -468,8 +468,8 @@ AWS_REGION=<your_aws_region>
 AWS_ACCESS_KEY_ID=<your_aws_access_key>
 AWS_SECRET_KEY=<your_aws_secret_key>
 AWS_BUCKET_NAME=<your_s3_bucket_name>
-QDRANT_URL=<your_qdrant_cluster_url>
-QDRANT_API_KEY=<your_qdrant_api_key>
+PINECONE_API_KEY=<your_pinecone_api_key>
+PINECONE_INDEX=oneai-pdf
 ```
 
 ### Auth Service (`backend/services/auth/.env`)
@@ -509,7 +509,7 @@ VITE_RAZORPAY_KEY_ID=<your_razorpay_key_id>
 - Node.js >= 18
 - Docker Desktop (for Redis)
 - MongoDB Atlas account
-- API keys for: Groq, Google AI, OpenRouter, Tavily, AWS S3, Qdrant, Razorpay, Firebase
+- API keys for: Groq, Google AI, OpenRouter, Tavily, AWS S3, Pinecone, Razorpay, Firebase
 
 ### 1. Start Redis
 
