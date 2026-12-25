@@ -73,8 +73,11 @@ app.post("/api/agent/stream", protect, async (req, res) => {
         }
 
         const reader = upstream.body.getReader();
-        req.on("close", () => {
-            reader.cancel().catch(() => {});
+        // Listen on res (not req): req 'close' fires once the POST body finishes sending.
+        res.on("close", () => {
+            if (!res.writableEnded) {
+                reader.cancel().catch(() => {});
+            }
         });
 
         while (true) {

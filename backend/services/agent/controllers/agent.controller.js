@@ -75,8 +75,10 @@ export const agentStream = async (req, res) => {
     res.flushHeaders?.()
 
     let closed = false
-    req.on("close", () => {
-        closed = true
+    // Listen on res (not req): in Node 18+/Express 5, req 'close' fires as soon
+    // as the POST body finishes parsing, which would silently drop all SSE events.
+    res.on("close", () => {
+        if (!res.writableEnded) closed = true
     })
 
     const emit = (event, payload) => {
