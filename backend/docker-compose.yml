@@ -30,6 +30,8 @@ services:
       dockerfile: services/chat/Dockerfile
     env_file:
       - services/chat/.env
+    environment:
+      AGENT_SERVICE: http://agent:8003
     ports:
       - "8002:8002"
     restart: unless-stopped

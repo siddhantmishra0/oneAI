@@ -1,7 +1,6 @@
 import { getModel } from "../config/llmModels.js"
 import axios from "axios"
 import { uploadToS3 } from "../utils/uploadToS3.js"
-import { getFromS3 } from "../utils/getFromS3.js"
 import { refundCredits, reserveCredits } from "../utils/deductCredits.js"
 import { checkAgentLimit } from "../config/agentLimit.js"
 
@@ -29,13 +28,13 @@ User request: ${state.prompt}`)
 
         state.emit?.("step", { stage: "uploading", label: "Uploading image..." })
         const buffer = Buffer.from(imageRes.data)
-        const filename = `image-${Date.now()}.png`
+        const filename = `u-${state.userId}-image-${Date.now()}.png`
         await uploadToS3(filename, buffer, "image/png")
-        const downloadUrl = await getFromS3(filename, 24 * 60)
+        const downloadUrl = `/api/agent/file/${encodeURIComponent(filename)}`
 
         return {
             ...state,
-            aiResponse: `![Generated Image](${downloadUrl})\n[Download Image](${downloadUrl})\nLink expires in 24 minutes.`,
+            aiResponse: `![Generated Image](${downloadUrl})\n[Download Image](${downloadUrl})`,
             credits
         }
     } catch (error) {

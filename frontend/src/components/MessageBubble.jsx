@@ -5,6 +5,15 @@ import remarkGfm from "remark-gfm"
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter"
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism"
 
+const SERVER_URL = (import.meta.env.VITE_SERVER_URL || "").replace(/\/$/, "")
+
+const resolveAssetUrl = (url) => {
+    if (typeof url === "string" && url.startsWith("/api/")) {
+        return `${SERVER_URL}${url}`
+    }
+    return url
+}
+
 function MessageBubble({ role, content, images = [], citations = [], agent }) {
     const [lightBox, setLightBox] = useState(null)
     const [copiedCode, setCopiedCode] = useState("")
@@ -65,7 +74,7 @@ function MessageBubble({ role, content, images = [], citations = [], agent }) {
                         td: ({ children }) => <td className="border border-white/10 px-3 py-2">{children}</td>,
                         a: ({ href, children }) => (
                             <a
-                                href={href}
+                                href={resolveAssetUrl(href)}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="text-indigo-400 underline inline-flex items-center gap-1"
@@ -114,10 +123,11 @@ function MessageBubble({ role, content, images = [], citations = [], agent }) {
                         },
                         img: ({ src }) => {
                             if (!src) return null
+                            const resolved = resolveAssetUrl(src)
                             return (
                                 <img
-                                    src={src}
-                                    onClick={() => setLightBox(src)}
+                                    src={resolved}
+                                    onClick={() => setLightBox(resolved)}
                                     loading="lazy"
                                     className="w-40 h-28 rounded-xl object-cover border border-white/10 cursor-zoom-in hover:opacity-90 transition"
                                 />

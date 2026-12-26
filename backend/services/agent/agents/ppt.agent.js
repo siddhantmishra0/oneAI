@@ -2,7 +2,6 @@ import { checkAgentLimit } from "../config/agentLimit.js"
 import { getModel } from "../config/llmModels.js"
 import { refundCredits, reserveCredits } from "../utils/deductCredits.js"
 import { generatePpt } from "../utils/generatePpt.js"
-import { getFromS3 } from "../utils/getFromS3.js"
 import { uploadToS3 } from "../utils/uploadToS3.js"
 import { extractJson } from "../utils/extractJson.js"
 
@@ -45,17 +44,17 @@ ${state.prompt}`
         state.emit?.("step", { stage: "uploading", label: "Building & uploading PPTX..." })
         const ppt = await generatePpt(data)
         const buffer = await ppt.write({ outputType: "nodebuffer" })
-        const filename = `ppt-${Date.now()}.pptx`
+        const filename = `u-${state.userId}-ppt-${Date.now()}.pptx`
         await uploadToS3(
             filename,
             buffer,
             "application/vnd.openxmlformats-officedocument.presentationml.presentation"
         )
-        const downloadUrl = await getFromS3(filename, 24 * 60)
+        const downloadUrl = `/api/agent/file/${encodeURIComponent(filename)}`
 
         return {
             ...state,
-            aiResponse: `# Presentation Generated\n**${data.title}**\n[Download PPT](${downloadUrl})\nLink expires in 24 minutes.`,
+            aiResponse: `# Presentation Generated\n**${data.title}**\n[Download PPT](${downloadUrl})`,
             credits
         }
     } catch (error) {

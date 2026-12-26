@@ -24,6 +24,7 @@ app.use(morgan("dev"))
 // Block internal-only microservice endpoints from external clients
 const INTERNAL_AUTH_PATHS = new Set(["/update-plan", "/deduct-credits", "/refund-credits"]);
 const INTERNAL_CHAT_PATHS = new Set(["/save-message"]);
+const INTERNAL_AGENT_PREFIX = "/internal/";
 
 app.use("/api/auth", (req, res, next) => {
     if (INTERNAL_AUTH_PATHS.has(req.path)) {
@@ -96,7 +97,12 @@ app.post("/api/agent/stream", protect, async (req, res) => {
     }
 });
 
-app.use("/api/agent", protect, proxyWithHeader(process.env.AGENT_SERVICE))
+app.use("/api/agent", protect, (req, res, next) => {
+    if (req.path.startsWith(INTERNAL_AGENT_PREFIX)) {
+        return res.status(403).json({ message: "Forbidden" });
+    }
+    next();
+}, proxyWithHeader(process.env.AGENT_SERVICE))
 app.use("/api/billing", protect, proxyWithHeader(process.env.BILLING_SERVICE))
 app.get("/api/me", protect, getCurrentUser)
 app.get("/", (req, res) => {

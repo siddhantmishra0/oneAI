@@ -1,7 +1,6 @@
 import { getModel } from "../config/llmModels.js"
 import { refundCredits, reserveCredits } from "../utils/deductCredits.js"
 import { generatePdf } from "../utils/generatePdf.js"
-import { getFromS3 } from "../utils/getFromS3.js"
 import { uploadToS3 } from "../utils/uploadToS3.js"
 import { checkAgentLimit } from "../config/agentLimit.js"
 import { extractJson } from "../utils/extractJson.js"
@@ -42,13 +41,13 @@ ${state.prompt}`
 
         state.emit?.("step", { stage: "uploading", label: "Rendering & uploading PDF..." })
         const pdfBuffer = await generatePdf(data)
-        const filename = `pdf-${Date.now()}.pdf`
+        const filename = `u-${state.userId}-pdf-${Date.now()}.pdf`
         await uploadToS3(filename, pdfBuffer, "application/pdf")
-        const downloadUrl = await getFromS3(filename, 24 * 60)
+        const downloadUrl = `/api/agent/file/${encodeURIComponent(filename)}`
 
         return {
             ...state,
-            aiResponse: `# PDF Generated\n**${data.title}**\n[Download PDF](${downloadUrl})\nLink expires in 24 minutes.`,
+            aiResponse: `# PDF Generated\n**${data.title}**\n[Download PDF](${downloadUrl})`,
             credits
         }
     } catch (error) {

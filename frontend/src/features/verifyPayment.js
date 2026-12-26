@@ -1,12 +1,11 @@
 import api from "../../utils/axios.js"
 
-export const verifyPayment = async (payload)=>{
+export const verifyPayment = async (payload) => {
     try {
-        const {data} = await api.post("/api/billing/verify",payload)
-        console.log(data);
-        return data        
+        const { data } = await api.post("/api/billing/verify", payload)
+        return data
     } catch (error) {
-        console.log(error);
-        return []
+        const message = error?.response?.data?.message || error?.message || "Payment verification failed"
+        throw new Error(message, { cause: error })
     }
 }

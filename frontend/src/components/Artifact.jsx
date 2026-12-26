@@ -23,21 +23,34 @@ function Artifact() {
   const files = currentArtifact?.files || []
   const safeActiveFile = activeFile < files.length ? activeFile : 0
   const file = files[safeActiveFile] || files[0]
-  const htmlFile = files.find(f => f.name === "index.html")
-  const cssFile = files.find(f => f.name === "style.css")
-  const jsFile = files.find(f => f.name === "script.js")
+  const htmlFile =
+    files.find(f => f?.name?.toLowerCase() === "index.html") ||
+    files.find(f => f?.name?.toLowerCase().endsWith(".html"))
+  const cssContent = files
+    .filter(f => f?.name?.toLowerCase().endsWith(".css"))
+    .map(f => f?.content || "")
+    .join("\n\n")
+  const jsContent = files
+    .filter(f => /\.(mjs|js)$/i.test(f?.name || ""))
+    .map(f => f?.content || "")
+    .join("\n\n")
   const canPreview = Boolean(htmlFile)
+
+  // Strip local stylesheet/script references that are inlined below so the sandboxed iframe doesn't log 404s
+  const sanitizedHtml = (htmlFile?.content || "")
+    .replace(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["'](?!https?:\/\/|\/\/)[^"']+["'][^>]*>/gi, "")
+    .replace(/<script\b[^>]*src=["'](?!https?:\/\/|\/\/)[^"']+["'][^>]*>\s*<\/script>/gi, "")
 
   const previewDoc = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <style>${cssFile?.content || ""}</style>
+  <style>${cssContent}</style>
 </head>
 <body>
-  ${htmlFile?.content || ""}
-  <script>${jsFile?.content || ""}</script>
+  ${sanitizedHtml}
+  <script>${jsContent}</script>
 </body>
 </html>`
 

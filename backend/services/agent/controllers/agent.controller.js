@@ -1,6 +1,8 @@
 import axios from "axios"
 import { graph } from "../graph/graph.js"
 import { addMessage } from "../config/memory.js"
+import { getFromS3 } from "../utils/getFromS3.js"
+import { deleteNamespace } from "../config/vectorDb.js"
 
 const fetchConversationContext = async (conversationId, userId) => {
     try {
@@ -145,5 +147,36 @@ export const agentStream = async (req, res) => {
         console.log("agentStream error:", error)
         emit("error", { message: error?.data?.message || error?.message || "Stream failed" })
         res.end()
+    }
+}
+
+export const getFile = async (req, res) => {
+    try {
+        const key = String(req.params.key || "")
+        const userId = String(req.headers["x-user-id"] || "")
+        if (!/^[a-zA-Z0-9._-]+$/.test(key)) {
+            return res.status(400).json({ message: "Invalid file key" })
+        }
+        // Files created with user prefix "u-<userId>-..." are restricted to their owner
+        if (key.startsWith("u-") && (!userId || !key.startsWith(`u-${userId}-`))) {
+            return res.status(403).json({ message: "Forbidden" })
+        }
+        const signedUrl = await getFromS3(key, 60 * 60)
+        return res.redirect(302, signedUrl)
+    } catch (error) {
+        return res.status(500).json({ message: `Failed to fetch file: ${error.message}` })
+    }
+}
+
+export const cleanupNamespace = async (req, res) => {
+    try {
+        const { namespace } = req.body || {}
+        if (!namespace || typeof namespace !== "string") {
+            return res.status(400).json({ message: "namespace is required" })
+        }
+        await deleteNamespace(namespace)
+        return res.status(200).json({ success: true })
+    } catch (error) {
+        return res.status(500).json({ message: `Failed to cleanup namespace: ${error.message}` })
     }
 }

@@ -334,8 +334,8 @@ function SideBar() {
                   <button
                     title="Log out"
                     className="flex items-center justify-center w-7 h-7 rounded-[7px] border-none bg-transparent text-slate-500 cursor-pointer hover:bg-white/8 hover:text-slate-200 transition-all duration-150"
-                    onClick={() => {
-                      logOut();
+                    onClick={async () => {
+                      await logOut();
                       dispatch(setUserdata(null));
                       dispatch(setSelectedConversation(null));
                       dispatch(setMessages([]));

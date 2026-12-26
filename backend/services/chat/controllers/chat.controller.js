@@ -86,6 +86,18 @@ export const deleteConversation = async(req,res) =>{
             return res.status(404).json({message:"Conversation not found"})
         }
         await Message.deleteMany({ conversationId: conversation._id })
+
+        const namespace = conversation.pdfContext?.namespace
+        if (namespace && process.env.AGENT_SERVICE) {
+            fetch(`${process.env.AGENT_SERVICE}/internal/cleanup-namespace`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ namespace })
+            }).catch((err) => {
+                console.log("Failed to clean up Pinecone namespace:", err.message)
+            })
+        }
+
         return res.status(200).json({ success: true, id: conversation._id })
     } catch (error) {
         return res.status(500).json({message:`delete conversation error ${error}`})

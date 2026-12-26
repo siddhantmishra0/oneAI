@@ -63,3 +63,10 @@ export const getVectorStore = async (namespace) => {
     namespace,
   });
 };
+
+export const deleteNamespace = async (namespace) => {
+  if (!namespace) return;
+  const pc = getClient();
+  const pineconeIndex = await ensureIndex(pc);
+  await pineconeIndex.namespace(namespace).deleteAll();
+};

@@ -1,12 +1,11 @@
 import api from "../../utils/axios.js"
 
-export const createOrder = async (plan)=>{
+export const createOrder = async (plan) => {
     try {
-        const {data} = await api.post("/api/billing/create",{plan})
-        console.log(data);
-        return data        
+        const { data } = await api.post("/api/billing/create", { plan })
+        return data
     } catch (error) {
-        console.log(error);
-        return []
+        const message = error?.response?.data?.message || error?.message || "Failed to create order"
+        throw new Error(message, { cause: error })
     }
 }

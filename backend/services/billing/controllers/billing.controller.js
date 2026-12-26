@@ -86,7 +86,20 @@ export const verifyPayment = async (req,res) =>{
             return res.status(200).json({message:"Payment already verified", alreadyVerified:true})
         }
 
-        await axios.post(`${process.env.AUTH_SERVICE}/update-plan`,{userId:payment.userId,plan:payment.plan,credits:payment.credits})
+        try {
+            await axios.post(
+                `${process.env.AUTH_SERVICE}/update-plan`,
+                { userId: payment.userId, plan: payment.plan, credits: payment.credits },
+                { timeout: 10000 }
+            )
+        } catch (creditError) {
+            // Roll back payment status so the client can safely retry verification
+            await Payment.updateOne(
+                { _id: payment._id },
+                { $set: { status: "created" }, $unset: { paymentId: "" } }
+            )
+            throw creditError
+        }
 
         return res.status(200).json({message:"Payment verified"})
         
